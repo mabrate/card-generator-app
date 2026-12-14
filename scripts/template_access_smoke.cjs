@@ -34,6 +34,7 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
     await expect(page.locator('#template-title')).toHaveText('Teacher front');
     await expect(page.locator('#fields [data-field=common_name]')).toHaveValue('Student observation');
     await page.locator('#edit-back').click();await expect(page.locator('#template-title')).toHaveText('Teacher back');
+    await expect(page.locator('#template-select')).toBeDisabled();
     await page.locator('#svg-file').setInputFiles({name:'blocked.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 252" data-title="Blocked upload"><text x="10" y="20" data-field="common_name">Name</text></svg>')});
     await expect(page.locator('#template-title')).toHaveText('Teacher back');
     await expect(page.locator('#recovery-error')).toBeHidden();
@@ -49,6 +50,11 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
     await page.evaluate(()=>localStorage.clear());
     for(const fixed of [false,undefined]){mode=fixed;await visit('&editTemplates=1');await expect(page.locator('#build-template')).toBeDisabled();}
     mode=true;await visit('');await expect(page.locator('#build-template')).toBeEnabled();
+    await edit('Custom front');await page.locator('#edit-back').click();await edit('Custom back');
+    await page.locator('#template-select').selectOption({label:'Use project default'});
+    await expect(page.locator('#template-title')).toHaveText('Field Guide — Back');
+    await page.locator('#next-card').click();await expect(page.locator('#template-title')).toHaveText('Field Guide — Back');
+    await page.locator('#edit-front').click();await expect(page.locator('#template-title')).toHaveText('Custom front');
     mode='invalid';await page.reload();await page.waitForFunction(()=>document.querySelector('main').getAttribute('aria-busy')==='false');await expect(page.locator('#page-error')).toContainText('editableTemplates must be');
     await page.goto(base+'/');await ready();await expect(page.locator('#build-template')).toBeEnabled();
     assert.deepEqual(errors,[]);

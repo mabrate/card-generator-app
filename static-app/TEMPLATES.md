@@ -115,6 +115,8 @@ Open `?project=field-guide` for the opt-in two-sided editor. Its `manifest.json`
 
 The Field Guide project keeps its front SVG at `templates/field-guide-front.svg` and its back SVG at `templates/field-guide-back.svg`. Students can download and reopen each side separately. Keep front/back field keys distinct except for a shared key such as `common_name`; each SVG must remain a 2.5 × 3.5 inch card and retain its `data-field` / `data-image` tags. Its scientific name and family fields share a line through `data-after-field`, `data-prefix`, and `data-suffix` on the family text. Print sheets render each back from that card's values and reference graphic, and mirror the columns for short-edge duplex.
 
+To update an older card, select **Back** under **Template layout** and use **Use project default** or **Use current Field Guide default** in the **Back template** menu. The change applies to the selected card if it has its own back layout, or to the shared back template if it uses the project's layout. Card text, artwork, and crop settings are kept.
+
 Images always cover their SVG image area by default, including templates that previously used `data-image-fit="contain"`. Students can reduce Zoom below 1 to show more of the image. Field Guide saves separate front and back image adjustments in `workspace.json`.
 
 ### Checkbox fields

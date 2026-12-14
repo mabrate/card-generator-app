@@ -16,6 +16,7 @@ import {openPhotoStraightener} from './photo-straighten.js';
 import {openPhotoAdjuster,openPhotoTips} from './photo-adjust.js';
 import {photoSettings} from './photo-color.js';
 import {openProjectDashboard} from './project-dashboard.js';
+const FIELD_GUIDE_BACK = 'projects/field-guide/templates/field-guide-back.svg';
 let localBundle;
 let project, activeProjectId, KEY = 'classroom-cards.static-first.v2';
 let schemes = [{name:'Template',colors:null},...PALETTES];
@@ -28,6 +29,7 @@ let lastPhotoAdjustment=null;
 state = {version:2, templateId:'field-guide', templateSVG:'', colors:{}, cards:[blankCard()], active:0, assets:{}, imported:null};
 function blankCard() { return {id:uniqueId(new Set(state?.cards?.map(c=>c.id) || [])), values:{...project?.starter.values}, copies:1, imageName:'', drawingKey:null, drawingActive:false, crop:{x:.5,y:.5,zoom:1}}; }
 const templatesEditable = () => canEditTemplates(project,location.search);
+const canChooseBackTemplate = () => templatesEditable() || Boolean(localBundle && project.editableTemplates===undefined);
 const dashboardAvailable = () => !project || templatesEditable() || new URLSearchParams(location.search).get('dashboard')==='1';
 const card = () => state.cards[state.active];
 const cardCrop = () => activeSide==='back' && card().backImageName ? (card().backCrop ||= {x:.5,y:.5,zoom:1}) : card().crop;
@@ -188,7 +190,7 @@ async function readHostedLayouts(){
 }
 async function reloadProjectLayouts(){
   if(!project || !templatesEditable() || localBundle)return;
-  if(!confirm('Reload the project\'s current SVG layouts? This replaces the saved front and back templates. Card text, artwork, drawings, colors, and image positions stay. Cards with their own front layout keep it. Save your project first to keep any template edits.'))return;
+  if(!confirm('Reload the project\'s current SVG layouts? This replaces the saved project templates. Card text, artwork, drawings, colors, image positions, and individual card layouts stay. Save your project first to keep any template edits.'))return;
   await withLoading('Reloading project layouts…',async()=>{
     // Validate every layout before changing the workspace or its saved recovery.
     const {layouts,back}=await readHostedLayouts();
@@ -200,8 +202,8 @@ async function reloadProjectLayouts(){
     backTemplate=back;
     if(back){state.backTemplateSVG=back.source;project.cardBack.layout=back;}
     else {delete state.backTemplateSVG;activeSide='front';}
-    save();updateSideTools();await showCard();
-    $('#project-layout-status').textContent='Project layouts reloaded. Your card text and artwork were kept. Cards with their own front layout keep it.';
+    save();await showCard();
+    $('#project-layout-status').textContent='Project layouts reloaded. Individual card layouts can be changed in the Front or Back template menu.';
   });
 }
 $('#reload-project-layouts').onclick=()=>run(reloadProjectLayouts);
@@ -219,7 +221,7 @@ async function startOver(){
         catalog.forEach((item,i)=>item.source=sources[i]);backTemplate=restoredBack; if(project.cardBack?.svg)project.cardBack.layout=restoredBack;
         await loadHostedCards();
       }catch(err){catalog.forEach((item,i)=>item.source=previousSources[i]);backTemplate=previousBack;state=previousState;if(project.cardBack?.svg)project.cardBack.layout=previousBack;throw err;}
-      template=readTemplate(state.templateSVG);activeSide='front';updateSideTools();
+      template=readTemplate(state.templateSVG);activeSide='front';
     }else{
       state.cards=[blankCard()];state.active=0;state.assets={};state.imported=null;delete state.expansionPacks;state.colors={...template.colors};state.colorScheme='Template';applyProjectScheme();
     }
@@ -304,6 +306,7 @@ function updateActionButtons(){
   $('#delete-card').title=state.cards.length<=1?'Keep at least one card. Add or import another card first.':'Delete the selected card';
   $('#build-template').disabled=busy || !templatesEditable();
   $('#build-template').title=!templatesEditable()?'Template editing is disabled for this link.':'Open the visual template builder';
+  $('#template-select').disabled=busy || (activeSide==='back' && !canChooseBackTemplate());
   $('#project-dashboard-button').hidden=!templatesEditable();
   $('#project-dashboard-button').disabled=busy;
   $('#straighten-photo').disabled=busy || assetLoading || !imageData;
@@ -317,6 +320,7 @@ async function showCard() {
   if(activeSide==='back' && !cardBackLayout())activeSide='front';
   const seq=++generation; assetLoading=true;
   updateTemplateSelect();buildFields(); buildColors(); rebuildCardSelect(); rebuildAssets();$('#card-copies').value=card().copies ?? 1;
+  $('#template-layout-label').textContent=activeSide==='back'?'Back template':'Front template';
   $('#side-toggle').hidden=!cardBackLayout();$('#preview-side-toggle').hidden=!cardBackLayout();
   $('#drawing-tools').hidden=activeSide==='back';$('.draw-heading h2').textContent=activeSide==='back'?'Back reference graphic':'Add identification artwork';
   $('.crop-tools').hidden=false;
@@ -340,7 +344,6 @@ function applyTemplate(source,id) {
   const next=readTemplate(source);
   if(activeSide==='back'){
     if(card().backLayout)card().backLayout=next.source;else{backTemplate=next;state.backTemplateSVG=next.source;}
-    updateSideTools();buildFields();buildColors();$('#template-title').textContent=next.title;
     return;
   }
   checkProjectTemplate(next.source,id);
@@ -350,20 +353,21 @@ function applyTemplate(source,id) {
   updateTemplateSelect();buildColors();$('#template-title').textContent=next.title;
 }
 function updateTemplateSelect() {
-  if(activeSide==='back'){$('#template-select').disabled=true;return;}
-  $('#template-select').replaceChildren(...catalog.map(item=>new Option(item.title,item.id)));
-  if(!catalog.some(c=>c.id===state.templateId)) $('#template-select').add(new Option(template.title+' (opened SVG)',state.templateId));
-  if(card().layout){const match=catalog.find(t=>t.source===card().layout);if(match)$('#template-select').value=match.id;else{$('#template-select').add(new Option(readTemplate(card().layout).title+' (this card)','@card-layout'));$('#template-select').value='@card-layout';}}else $('#template-select').value=state.templateId;$('#template-select').disabled=false;
+  const select=$('#template-select');
+  if(activeSide==='back'){
+    const current=new Option(cardBackLayout().title+(card().backLayout?' (this card)':' (project)'),'',true,true);
+    current.disabled=true;
+    select.replaceChildren(current);
+    if(!canChooseBackTemplate())return;
+    if(project?.cardBack?.svg)select.add(new Option('Use project default','@project-back'));
+    if(activeProjectId!=='field-guide')select.add(new Option('Use current Field Guide default','@field-guide-back'));
+    return;
+  }
+  select.replaceChildren(...catalog.map(item=>new Option(item.title,item.id)));
+  if(!catalog.some(c=>c.id===state.templateId))select.add(new Option(template.title+' (opened SVG)',state.templateId));
+  if(card().layout){const match=catalog.find(t=>t.source===card().layout);if(match)select.value=match.id;else{select.add(new Option(readTemplate(card().layout).title+' (this card)','@card-layout'));select.value='@card-layout';}}else select.value=state.templateId;
 }
-function updateSideTools(){
-  const enabled=Boolean(cardBackLayout());$('#side-toggle').hidden=!enabled;$('#preview-side-toggle').hidden=!enabled;
-  $('#template-select').disabled=activeSide==='back';
-  $('#template-layout-label').textContent=activeSide==='back'?'Back template':'Front template';
-  $('#edit-front').setAttribute('aria-pressed',String(activeSide==='front'));$('#edit-back').setAttribute('aria-pressed',String(activeSide==='back'));
-  $('#preview-front').setAttribute('aria-pressed',String(activeSide==='front'));$('#preview-back').setAttribute('aria-pressed',String(activeSide==='back'));
-  $('#template-title').hidden=false;$('#template-title').textContent=cardLayout().title;
-}
-async function setSide(side){if(side==='back'&&!cardBackLayout())return;stopDrawing();activeSide=side;updateSideTools();await showCard();}
+async function setSide(side){if(side==='back'&&!cardBackLayout())return;stopDrawing();activeSide=side;await showCard();}
 for(const id of ['edit-front','preview-front'])$('#'+id).onclick=()=>run(()=>setSide('front'));
 for(const id of ['edit-back','preview-back'])$('#'+id).onclick=()=>run(()=>setSide('back'));
 function decodeImage(src){return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('This image could not be opened.'));img.src=src;});}
@@ -633,8 +637,25 @@ async function upgradePublishedElementLayout(value){
   if(response.ok && old.source===readTemplate(await response.text()).source)value.templateSVG=published.source;
 }
 async function importProject(file){try{await importLocalFiles(await unzip(file));}catch(err){$('#local-project-status').textContent='Project was not imported. '+err.message;throw err;}}
-async function run(action){if(busy)return;busy=true;$('#page-error').textContent='';document.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=true);try{await action();}catch(err){error(err);}finally{busy=false;document.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=false);$('#template-select').disabled=activeSide==='back';if(template && $('#recovery-error').hidden)updateActionButtons();}}
-$('#template-select').onchange=()=>run(async()=>{const item=catalog.find(c=>c.id===$('#template-select').value);if(!item)return;const r=await fetch(item.url || 'templates/'+item.svg,{cache:'no-cache'});if(!r.ok)throw Error('Cannot open that built-in template.');applyTemplate(await r.text(),item.id);if(card().layout)card().layout=state.templateSVG;await showCard();});
+async function run(action){if(busy)return;busy=true;$('#page-error').textContent='';document.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=true);try{await action();}catch(err){error(err);}finally{busy=false;document.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=false);if(template && $('#recovery-error').hidden)updateActionButtons();}}
+$('#template-select').onchange=()=>run(async()=>{
+  const select=$('#template-select'),chosen=select.value;
+  if(activeSide==='back'){
+    if(!canChooseBackTemplate() || !['@project-back','@field-guide-back'].includes(chosen))return;
+    select.selectedIndex=0;
+    const url=chosen==='@project-back'?project?.cardBack?.templateUrl:FIELD_GUIDE_BACK;
+    const response=url && await fetch(url,{cache:'no-cache'});
+    if(!response?.ok)throw Error('Cannot open the default back template.');
+    applyTemplate(await response.text());
+  }else{
+    const item=catalog.find(c=>c.id===chosen);if(!item)return;
+    const response=await fetch(item.url || 'templates/'+item.svg,{cache:'no-cache'});
+    if(!response.ok)throw Error('Cannot open that built-in template.');
+    applyTemplate(await response.text(),item.id);
+    if(card().layout)card().layout=state.templateSVG;
+  }
+  await showCard();
+});
 $('#svg-file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f && templatesEditable())run(async()=>{if(f.size>500_000)throw Error('Choose a template SVG under 500 KB.');applyTemplate(await f.text(),'custom');if(activeSide==='front'&&card().layout)card().layout=state.templateSVG;await showCard();});};
 $('#card-copies').onchange=()=>{const value=Number($('#card-copies').value);if(!Number.isInteger(value)||value<1||value>600){$('#card-copies').value=card().copies ?? 1;error(Error('Choose 1–600 copies for this card.'));return;}card().copies=value;rebuildCardSelect();save();};
 $('#preview-card-select').onchange=()=>selectCard(Number($('#preview-card-select').value));
@@ -1045,7 +1066,7 @@ async function start(){
 async function finishStart(recovered){
   if(state.templateSVG){template=readTemplate(state.templateSVG);updateTemplateSelect();buildColors();$('#template-title').textContent=template.title;}
   else {const item=catalog.find(t=>t.id===project?.starter.template) || catalog[0], response=await fetch(item.url || 'templates/'+item.svg);if(!response.ok)throw Error('Cannot open the first template.');applyTemplate(await response.text(),item.id);}
-  if(state.backTemplateSVG){backTemplate=readTemplate(state.backTemplateSVG);activeSide='front';updateSideTools();}
+  if(state.backTemplateSVG){backTemplate=readTemplate(state.backTemplateSVG);activeSide='front';}
   else if(backTemplate)state.backTemplateSVG=backTemplate.source;
   if(recovered && project && templatesEditable() && !localBundle){
     const published=catalog.find(item=>item.id===state.templateId);

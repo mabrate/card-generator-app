@@ -35,6 +35,7 @@ for i in range(2):
     for k in ['backLayout','backColors','backImageName','backCrop']:data['card'].pop(k,None)
     data['assets'].pop('backImage',None);node.text=json.dumps(data)
    side='back' if name.endswith('-back.svg') else 'front'
+   if side=='back':r.set('data-title','Older Field Guide Back');r.set('data-template-version','5')
    text=E.tostring(r,encoding='unicode');out.writestr('student/card-'+side+'.svg',text)
    folder=p/f'folder/student-{i}';folder.mkdir(parents=True,exist_ok=True);(folder/('card-'+side+'.svg')).write_text(text)
 ` ,temp]);
@@ -54,6 +55,29 @@ for i in range(2):
   // Re-export and read the data without relying on the source project or its back.
   const roundtrip=path.join(temp,'roundtrip.zip');await exportPair(roundtrip);
   await review(zips);await expect(page.locator('.card-import-row select')).toHaveCount(2);await expect(page.locator('.card-import-row').first()).toContainText('Already present');await confirm('2 skipped');await close();
+  // An older card from a reopened project can switch to the current back default.
+  const layoutPicker=page.locator('#template-select'),preview=page.locator('#card-preview svg');
+  await expect(preview).toHaveAttribute('data-template-version','5');
+  const crop=()=>Promise.all(['x','y','zoom'].map(key=>page.locator('#crop-'+key).inputValue()));
+  const oldCrop=await crop();
+  const backPath='**/projects/field-guide/templates/field-guide-back.svg';
+  await page.route(backPath,route=>route.fulfill({status:503}),{times:1});
+  await layoutPicker.selectOption({label:'Use current Field Guide default'});
+  await expect(page.locator('#page-error')).toHaveText('Cannot open the default back template.');
+  await expect(preview).toHaveAttribute('data-template-version','5');
+  await layoutPicker.selectOption({label:'Use current Field Guide default'});
+  await expect(page.locator('#template-title')).toHaveText('Field Guide — Back');
+  await expect(page.locator('#page-error')).toBeEmpty();
+  assert.deepEqual(await inspect(),originals[1]);assert.deepEqual(await crop(),oldCrop);
+  await page.locator('#preview-card-select').selectOption('1');await expect(preview).toHaveAttribute('data-template-version','5');
+  await page.locator('#preview-card-select').selectOption('0');await expect(page.locator('#template-layout-label')).toHaveText('Front template');
+  await page.locator('#preview-card-select').selectOption('2');await page.reload();await ready();await page.locator('#preview-back').click();
+  await expect(page.locator('#template-title')).toHaveText('Field Guide — Back');assert.deepEqual(await crop(),oldCrop);
+  const updated=page.waitForEvent('download'),updatedProject=path.join(temp,'updated-project.zip');
+  await page.locator('#save-project').click();await(await updated).saveAs(updatedProject);
+  const previousURL=page.url();await page.locator('#open-project').click();await page.locator('#open-json').setInputFiles(updatedProject);
+  await page.waitForURL(url=>url.href!==previousURL);await ready();await page.locator('#preview-back').click();
+  await expect(page.locator('#template-title')).toHaveText('Field Guide — Back');assert.deepEqual(await inspect(),originals[1]);assert.deepEqual(await crop(),oldCrop);
   // Folder import pairs within each student's subfolder.
   await page.goto(base+'/');await ready();await review(path.join(temp,'folder'),'card-svg-folder');await expect(page.locator('.card-import-row')).toHaveCount(2);await expect(page.locator('.card-import-row.invalid')).toHaveCount(0);
   await page.setViewportSize({width:390,height:844});assert.equal(await page.locator('#import-cards-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true);await page.screenshot({path:'/tmp/card-zip-import-mobile.png'});await page.setViewportSize({width:1200,height:1000});await close();
@@ -83,6 +107,6 @@ for i in range(2):
    for(let i=0;i<40;i++){payload.card.id='batch-'+i;node.textContent=JSON.stringify(payload);const text=new XMLSerializer().serializeToString(doc);files.push(new File([await zipFiles([{path:'card-front.svg',file:new File([text],'front.svg')},{path:'card-back.svg',file:backFile}])],'student-'+i+'.zip'));}
    const entries=await cardImportEntries(files);return {count:entries.length,valid:(await Promise.all(entries.map(e=>e.load()))).every(p=>!!p.assets.backImage),shared:sharedEntries.length===1&&shared.assets.backImage===tiny,blank:blank.assets.backImage===null&&blank.card.backImageName==='',rejected,sanitized:!clean.card.backLayout.includes('<script')&&!clean.card.backLayout.includes('onload=')};
   },fs.readFileSync(path.join(temp,'modern-0.zip')).toString('base64'));assert.deepEqual(batch,{count:40,valid:true,shared:true,blank:true,rejected:true,sanitized:true});
-  assert.deepEqual(errors,[]);console.log('PASS: bulk legacy/modern ZIPs, deflate/nested folders, filename isolation, paired SVGs, distinct back artwork and crop, two-side review, duplicate skips, errors, 40-card batch, recovery, printing, project ZIP reopen and re-export.');
+  assert.deepEqual(errors,[]);console.log('PASS: bulk legacy/modern ZIPs, deflate/nested folders, filename isolation, paired SVGs, distinct back artwork and crop, default back replacement, two-side review, duplicate skips, errors, 40-card batch, recovery, printing, project ZIP reopen and re-export.');
  }finally{if(browser)await browser.close();server.kill();fs.rmSync(temp,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});
